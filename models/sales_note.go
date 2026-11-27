@@ -32,9 +32,9 @@ type SalesNote struct {
 	Client            *User            `gorm:"foreignKey:ClientID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;" json:"-"`
 	CreatedByStaffID  *string          `gorm:"type:uuid;index" json:"created_by_staff_id,omitempty"`
 	Staff             *User            `gorm:"foreignKey:CreatedByStaffID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;" json:"-"`
-	ClientName        string           `gorm:"size:150;not null" json:"client_name"`
-	ClientDni         int32            `gorm:"not null" json:"client_dni"`
-	ClientPhone       string           `gorm:"size:50" json:"client_phone"`
+	ClientName        string          `gorm:"size:150;not null" json:"client_name"`
+	ClientDni         int64           `gorm:"type:bigint;not null" json:"client_dni"`
+	ClientPhone       string          `gorm:"size:50" json:"client_phone"`
 	Subtotal          float64          `gorm:"type:numeric(12,2);not null;default:0.00" json:"subtotal"`
 	Discount          float64          `gorm:"type:numeric(12,2);not null;default:0.00" json:"discount"`
 	TotalAmount       float64          `gorm:"type:numeric(12,2);not null" json:"total_amount"`
@@ -65,18 +65,18 @@ type SalesNoteItem struct {
 
 // CreateSalesNoteRequest defines the payload to issue a new Sales Note.
 type CreateSalesNoteRequest struct {
-	WorkOrderID   *string             `json:"work_order_id,omitempty"`
-	BudgetID      *string             `json:"budget_id,omitempty"`
-	ClientID      *string             `json:"client_id,omitempty"`
-	ClientName    string              `json:"client_name" binding:"required"`
-	ClientDni     int32               `json:"client_dni"`
-	ClientPhone   string              `json:"client_phone"`
-	PaymentMethod string              `json:"payment_method" binding:"required"`
-	PaymentStatus string              `json:"payment_status"`
-	Items         []SalesNoteItemDto  `json:"items" binding:"required,min=1"`
-	Discount      float64             `json:"discount"`
-	TotalAmount   float64             `json:"total_amount" binding:"required,gt=0"`
-	Notes         string              `json:"notes"`
+	WorkOrderID   *string            `json:"work_order_id,omitempty"`
+	BudgetID      *string            `json:"budget_id,omitempty"`
+	ClientID      *string            `json:"client_id,omitempty"`
+	ClientName    string             `json:"client_name" binding:"required"`
+	ClientDni     int64              `json:"client_dni"`
+	ClientPhone   string             `json:"client_phone"`
+	PaymentMethod string             `json:"payment_method" binding:"required"`
+	PaymentStatus string             `json:"payment_status"`
+	Items         []SalesNoteItemDto `json:"items" binding:"required,min=1"`
+	Discount      float64            `json:"discount"`
+	TotalAmount   float64            `json:"total_amount" binding:"required,gt=0"`
+	Notes         string             `json:"notes"`
 }
 
 // SalesNoteItemDto represents an item within the creation request.
