@@ -51,14 +51,17 @@ func (uc *UserController) SaveUser(c *gin.Context) {
 
 // UpdateUser godoc
 // @Summary Actualizar Usuario
-// @Description Actualiza un usuario existente
+// @Description Actualiza un usuario existente (soporta edición de DNI a CUIT/CUIL manteniendo email inmutable)
 // @Tags User Controller
 // @ID updateUser
 // @Accept json
 // @Produce json
 // @Param id path string true "User UUID" format(uuid)
-// @Param user body models.RegisterDto true "User Update Request"
+// @Param user body models.UpdateUserDto true "User Update Request"
 // @Success 200 {object} models.UserResponseDto "OK"
+// @Failure 400 {object} apperrors.ErrorResponse "Validation error"
+// @Failure 404 {object} apperrors.ErrorResponse "User not found"
+// @Failure 409 {object} apperrors.ErrorResponse "DNI or CUIT/CUIL conflict"
 // @Security bearer-jwt
 // @Router /api/user/update/{id} [patch]
 func (uc *UserController) UpdateUser(c *gin.Context) {
@@ -66,7 +69,7 @@ func (uc *UserController) UpdateUser(c *gin.Context) {
 	if !apperrors.ValidateUUID(c, id, "id") {
 		return
 	}
-	var input models.RegisterDto
+	var input models.UpdateUserDto
 	if err := c.ShouldBindJSON(&input); err != nil {
 		apperrors.ValidationError(c, err)
 		return
