@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/mirazopablo/viking-app-go/config"
 	"github.com/mirazopablo/viking-app-go/models"
+	"github.com/mirazopablo/viking-app-go/utils"
 	"gorm.io/gorm"
 )
 
@@ -96,10 +97,24 @@ func (r *userRepositoryImpl) FindByDNI(dni int64) (*models.User, error) {
 	return &user, nil
 }
 
-// FindByPhone retrieves a user by their phone number.
+// FindByPhone retrieves a user by their phone number (exact normalized match or last 10 digits suffix), preloading roles.
 func (r *userRepositoryImpl) FindByPhone(phone string) (*models.User, error) {
+	normalized := utils.NormalizePhone(phone)
+	last10 := utils.PhoneLast10Digits(phone)
+
+	if strings.TrimSpace(phone) == "" || (normalized == "" && len(last10) < 6) {
+		return nil, nil
+	}
+
 	var user models.User
-	err := config.DB.Where("phone_number = ?", phone).First(&user).Error
+	query := config.DB.Preload("UserRoles.Role")
+	if len(last10) == 10 {
+		query = query.Where("phone_number = ? OR phone_number = ? OR phone_number LIKE ?", phone, normalized, "%"+last10)
+	} else {
+		query = query.Where("phone_number = ? OR phone_number = ?", phone, normalized)
+	}
+
+	err := query.First(&user).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil

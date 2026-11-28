@@ -49,6 +49,12 @@ func (s *webhookDebounceServiceImpl) HandleIncomingWebhook(payload map[string]in
 		return s.forwardToN8N(payload)
 	}
 
+	// Unify WhatsApp @lid and @s.whatsapp.net under a single session key when remoteJidAlt is present
+	sessionKey := remoteJid
+	if alt, ok := key["remoteJidAlt"].(string); ok && alt != "" {
+		sessionKey = alt
+	}
+
 	// We only debounce if it's from a user (fromMe = false)
 	fromMe, ok := key["fromMe"].(bool)
 	if ok && fromMe {
@@ -75,46 +81,46 @@ func (s *webhookDebounceServiceImpl) HandleIncomingWebhook(payload map[string]in
 	}
 
 	var session *debounceSession
-	sessionIntf, loaded := s.sessions.Load(remoteJid)
+	sessionIntf, loaded := s.sessions.Load(sessionKey)
 	if loaded {
 		session = sessionIntf.(*debounceSession)
 		session.mu.Lock()
 		session.Messages = append(session.Messages, text)
-		
+
 		// Reset the timer
 		if session.Timer != nil {
 			session.Timer.Stop()
 		}
-		
+
 		session.Timer = time.AfterFunc(10*time.Second, func() {
-			s.flushSession(remoteJid)
+			s.flushSession(sessionKey)
 		})
 		session.mu.Unlock()
 	} else {
 		// Create new session
 		session = &debounceSession{
-			RemoteJid:     remoteJid,
+			RemoteJid:     sessionKey,
 			Messages:      []string{text},
 			OriginalEvent: payload, // keep the first event as base
 		}
-		
+
 		session.Timer = time.AfterFunc(10*time.Second, func() {
-			s.flushSession(remoteJid)
+			s.flushSession(sessionKey)
 		})
-		
-		s.sessions.Store(remoteJid, session)
+
+		s.sessions.Store(sessionKey, session)
 	}
 
 	return nil
 }
 
-func (s *webhookDebounceServiceImpl) flushSession(remoteJid string) {
-	sessionIntf, loaded := s.sessions.LoadAndDelete(remoteJid)
+func (s *webhookDebounceServiceImpl) flushSession(sessionKey string) {
+	sessionIntf, loaded := s.sessions.LoadAndDelete(sessionKey)
 	if !loaded {
 		return
 	}
 	session := sessionIntf.(*debounceSession)
-	
+
 	session.mu.Lock()
 	defer session.mu.Unlock()
 
@@ -122,7 +128,7 @@ func (s *webhookDebounceServiceImpl) flushSession(remoteJid string) {
 	finalText := ""
 	for i, msg := range session.Messages {
 		if i > 0 {
-			finalText += "\\n"
+			finalText += "\n"
 		}
 		finalText += msg
 	}

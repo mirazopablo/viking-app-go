@@ -78,6 +78,10 @@ definitions:
         type: string
       date:
         type: string
+      deviceBrand:
+        type: string
+      deviceModel:
+        type: string
       deviceType:
         type: string
       endTime:
@@ -90,6 +94,8 @@ definitions:
         type: string
       isFullDay:
         type: boolean
+      issueDescription:
+        type: string
       notes:
         type: string
       phone:
@@ -104,14 +110,47 @@ definitions:
         type: string
       updatedAt:
         type: string
+      workOrderId:
+        type: string
+    type: object
+  models.BookingCheckInDto:
+    properties:
+      clientAddress:
+        type: string
+      clientDni:
+        type: integer
+      clientEmail:
+        type: string
+      deviceBrand:
+        type: string
+      deviceModel:
+        type: string
+      deviceType:
+        type: string
+      issueDescription:
+        type: string
+      notes:
+        type: string
+      serialNumber:
+        maxLength: 150
+        minLength: 2
+        type: string
+    required:
+    - serialNumber
     type: object
   models.BookingCreateDto:
     properties:
       date:
         type: string
+      deviceBrand:
+        type: string
+      deviceModel:
+        type: string
       deviceType:
         type: string
       fullName:
+        type: string
+      issueDescription:
         type: string
       notes:
         type: string
@@ -134,6 +173,21 @@ definitions:
         type: string
       status:
         type: string
+    type: object
+  models.BotClientContextDto:
+    properties:
+      activeWorkOrders:
+        items:
+          $ref: '#/definitions/models.WorkOrderSummaryDto'
+        type: array
+      client:
+        $ref: '#/definitions/models.UserResponseDto'
+      phone:
+        type: string
+      upcomingBookings:
+        items:
+          $ref: '#/definitions/models.Booking'
+        type: array
     type: object
   models.BudgetItemSaveDto:
     properties:
@@ -1948,7 +2002,56 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/apperrors.ErrorResponse'
+      security:
+      - bearer-jwt: []
       summary: Actualizar estado del bot para Handoff
+      tags:
+      - Bookings
+  /api/v1/bookings/{id}/check-in:
+    post:
+      consumes:
+      - application/json
+      description: Convierte atómicamente un turno existente en una orden de trabajo,
+        resolviendo o creando cliente y equipo en una sola transacción.
+      operationId: checkInBooking
+      parameters:
+      - description: ID del turno (UUID)
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Datos de ingreso físico
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/models.BookingCheckInDto'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/models.WorkOrderResponseDto'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apperrors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apperrors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apperrors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apperrors.ErrorResponse'
+      security:
+      - bearer-jwt: []
+      summary: Convertir turno en orden de trabajo (Frontdesk Check-In)
       tags:
       - Bookings
   /api/v1/bookings/{id}/status:
@@ -1984,6 +2087,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/apperrors.ErrorResponse'
+      security:
+      - bearer-jwt: []
       summary: Actualizar estado del turno
       tags:
       - Bookings
@@ -2002,6 +2107,10 @@ paths:
         in: query
         name: deviceType
         type: string
+      - description: Anticipación mínima en horas para considerar un slot disponible
+        in: query
+        name: minLeadHours
+        type: integer
       produces:
       - application/json
       responses:
@@ -2038,7 +2147,7 @@ paths:
           schema:
             $ref: '#/definitions/apperrors.ErrorResponse'
       security:
-      - BearerAuth: []
+      - bearer-jwt: []
       summary: Listar bloqueos activos
       tags:
       - Bookings (Blocks)
@@ -2070,7 +2179,7 @@ paths:
           schema:
             $ref: '#/definitions/apperrors.ErrorResponse'
       security:
-      - BearerAuth: []
+      - bearer-jwt: []
       summary: Crear nuevo bloqueo
       tags:
       - Bookings (Blocks)
@@ -2094,7 +2203,7 @@ paths:
           schema:
             $ref: '#/definitions/apperrors.ErrorResponse'
       security:
-      - BearerAuth: []
+      - bearer-jwt: []
       summary: Eliminar bloqueo
       tags:
       - Bookings (Blocks)
@@ -2119,6 +2228,8 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/apperrors.ErrorResponse'
+      security:
+      - bearer-jwt: []
       summary: Obtener cliente por teléfono
       tags:
       - Bookings
@@ -2145,6 +2256,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/apperrors.ErrorResponse'
+      security:
+      - bearer-jwt: []
       summary: Obtener turnos por fecha
       tags:
       - Bookings
@@ -2166,6 +2279,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/apperrors.ErrorResponse'
+      security:
+      - bearer-jwt: []
       summary: Obtener turnos del día actual
       tags:
       - Bookings
@@ -2187,9 +2302,50 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/apperrors.ErrorResponse'
+      security:
+      - bearer-jwt: []
       summary: Obtener turnos del día de mañana
       tags:
       - Bookings
+  /api/v1/bot/context/{phone}:
+    get:
+      description: Retorna perfil del cliente, órdenes de trabajo activas (no retiradas)
+        y turnos futuros en una sola consulta.
+      operationId: getBotContext
+      parameters:
+      - description: Número de teléfono del cliente
+        in: path
+        name: phone
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.BotClientContextDto'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apperrors.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apperrors.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apperrors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apperrors.ErrorResponse'
+      security:
+      - bearer-jwt: []
+      summary: Obtener contexto consolidado del cliente para Vicki Bot
+      tags:
+      - Bot
   /api/v1/invoices:
     get:
       description: Obtiene un listado paginado de las facturas registradas localmente

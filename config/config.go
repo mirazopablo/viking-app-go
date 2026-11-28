@@ -53,7 +53,7 @@ func LoadConfig() {
 		DBName:               getEnv("DB_NAME", "viking_db"),
 		DBSSLMode:            getEnv("DB_SSLMODE", "disable"),
 		UploadDir:            getEnv("UPLOAD_DIR", "./uploads"),
-		JWTSecret:            getEnv("JWT_SECRET", "super-secret-viking-key"),
+		JWTSecret:            getEnv("JWT_SECRET", ""),
 		JWTExpirationHours:   getEnvAsInt("JWT_EXPIRATION_HOURS", 4),
 		VAPIDPublicKey:       getEnv("VAPID_PUBLIC_KEY", ""),
 		VAPIDPrivateKey:      getEnv("VAPID_PRIVATE_KEY", ""),

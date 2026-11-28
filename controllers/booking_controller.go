@@ -1,10 +1,12 @@
 package controllers
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/mirazopablo/viking-app-go/apperrors"
 	"github.com/mirazopablo/viking-app-go/models"
 	"github.com/mirazopablo/viking-app-go/services"
@@ -28,6 +30,7 @@ func NewBookingController(service services.BookingService) *BookingController {
 // @Produce json
 // @Param date query string true "Fecha en formato YYYY-MM-DD"
 // @Param deviceType query string false "Tipo de equipo/servicio (general | pc | laptop | mobile | gaming)"
+// @Param minLeadHours query int false "Anticipación mínima en horas para considerar un slot disponible"
 // @Success 200 {object} models.AvailabilityResponseDto "OK"
 // @Failure 400 {object} apperrors.ErrorResponse "Bad Request"
 // @Failure 500 {object} apperrors.ErrorResponse "Internal Server Error"
@@ -43,8 +46,17 @@ func (bc *BookingController) GetAvailability(c *gin.Context) {
 	}
 
 	deviceType := c.Query("deviceType")
+	minLeadHours := 0
+	if rawLead := strings.TrimSpace(c.Query("minLeadHours")); rawLead != "" {
+		parsedLead, err := strconv.Atoi(rawLead)
+		if err != nil || parsedLead < 0 {
+			apperrors.BadRequest(c, apperrors.CodeValidationError, "minLeadHours must be a non-negative integer")
+			return
+		}
+		minLeadHours = parsedLead
+	}
 
-	response, err := bc.service.GetAvailability(date, deviceType)
+	response, err := bc.service.GetAvailability(date, deviceType, minLeadHours)
 	if err != nil {
 		apperrors.HandleError(c, err)
 		return
@@ -91,6 +103,7 @@ func (bc *BookingController) CreateBooking(c *gin.Context) {
 // @ID getBookingsByDate
 // @Produce json
 // @Param date path string true "Fecha en formato YYYY-MM-DD"
+// @Security bearer-jwt
 // @Success 200 {array} models.Booking
 // @Failure 500 {object} apperrors.ErrorResponse "Internal Server Error"
 // @Router /api/v1/bookings/date/{date} [get]
@@ -115,6 +128,7 @@ func (bc *BookingController) GetBookingsByDate(c *gin.Context) {
 // @Tags Bookings
 // @ID getTodayBookings
 // @Produce json
+// @Security bearer-jwt
 // @Success 200 {array} models.Booking
 // @Failure 500 {object} apperrors.ErrorResponse "Internal Server Error"
 // @Router /api/v1/bookings/today [get]
@@ -136,6 +150,7 @@ func (bc *BookingController) GetTodayBookings(c *gin.Context) {
 // @Tags Bookings
 // @ID getTomorrowBookings
 // @Produce json
+// @Security bearer-jwt
 // @Success 200 {array} models.Booking
 // @Failure 500 {object} apperrors.ErrorResponse "Internal Server Error"
 // @Router /api/v1/bookings/tomorrow [get]
@@ -160,6 +175,7 @@ func (bc *BookingController) GetTomorrowBookings(c *gin.Context) {
 // @Produce json
 // @Param id path string true "ID del turno (UUID)"
 // @Param payload body models.UpdateBookingStatusDto true "Nuevo estado"
+// @Security bearer-jwt
 // @Success 200 {object} object "OK"
 // @Failure 400 {object} apperrors.ErrorResponse "Bad Request"
 // @Failure 500 {object} apperrors.ErrorResponse "Internal Server Error"
@@ -194,6 +210,7 @@ func (bc *BookingController) UpdateBookingStatus(c *gin.Context) {
 // @Produce json
 // @Param id path string true "ID del turno (UUID)"
 // @Param payload body models.UpdateBotStatusDto true "Estado del bot (botActive)"
+// @Security bearer-jwt
 // @Success 200 {object} object "OK"
 // @Failure 400 {object} apperrors.ErrorResponse "Bad Request"
 // @Failure 500 {object} apperrors.ErrorResponse "Internal Server Error"
@@ -225,7 +242,7 @@ func (bc *BookingController) UpdateBotStatus(c *gin.Context) {
 // @Tags Bookings (Blocks)
 // @ID listBlocks
 // @Produce json
-// @Security BearerAuth
+// @Security bearer-jwt
 // @Success 200 {array} models.BlockResponseDto
 // @Failure 500 {object} apperrors.ErrorResponse "Internal Server Error"
 // @Router /api/v1/bookings/blocks [get]
@@ -246,7 +263,7 @@ func (bc *BookingController) ListBlocks(c *gin.Context) {
 // @ID createBlock
 // @Accept json
 // @Produce json
-// @Security BearerAuth
+// @Security bearer-jwt
 // @Param block body models.BlockCreateDto true "Block Payload"
 // @Success 201 {object} models.BlockResponseDto "Created"
 // @Failure 400 {object} apperrors.ErrorResponse "Bad Request"
@@ -273,7 +290,7 @@ func (bc *BookingController) CreateBlock(c *gin.Context) {
 // @Description Elimina una excepción de disponibilidad
 // @Tags Bookings (Blocks)
 // @ID deleteBlock
-// @Security BearerAuth
+// @Security bearer-jwt
 // @Param id path string true "ID del bloqueo (UUID)"
 // @Success 200 {object} object "OK"
 // @Failure 500 {object} apperrors.ErrorResponse "Internal Server Error"
@@ -300,6 +317,7 @@ func (bc *BookingController) DeleteBlock(c *gin.Context) {
 // @ID getClientByPhone
 // @Produce json
 // @Param phone path string true "Número de teléfono"
+// @Security bearer-jwt
 // @Success 200 {object} object "OK"
 // @Failure 404 {object} apperrors.ErrorResponse "Not Found"
 // @Router /api/v1/bookings/client/{phone} [get]
@@ -316,4 +334,76 @@ func (bc *BookingController) GetClientByPhone(c *gin.Context) {
 		"fullName": user.Name,
 		"phone":    user.PhoneNumber,
 	})
+}
+
+// CheckInBooking godoc
+// @Summary Convertir turno en orden de trabajo (Frontdesk Check-In)
+// @Description Convierte atómicamente un turno existente en una orden de trabajo, resolviendo o creando cliente y equipo en una sola transacción.
+// @Tags Bookings
+// @ID checkInBooking
+// @Accept json
+// @Produce json
+// @Security bearer-jwt
+// @Param id path string true "ID del turno (UUID)"
+// @Param payload body models.BookingCheckInDto true "Datos de ingreso físico"
+// @Success 201 {object} models.WorkOrderResponseDto "Created"
+// @Failure 400 {object} apperrors.ErrorResponse "Bad Request"
+// @Failure 404 {object} apperrors.ErrorResponse "Not Found"
+// @Failure 409 {object} apperrors.ErrorResponse "Conflict"
+// @Failure 500 {object} apperrors.ErrorResponse "Internal Server Error"
+// @Router /api/v1/bookings/{id}/check-in [post]
+func (bc *BookingController) CheckInBooking(c *gin.Context) {
+	id := c.Param("id")
+	if !apperrors.ValidateUUID(c, id, "id") {
+		return
+	}
+
+	var dto models.BookingCheckInDto
+	if err := c.ShouldBindJSON(&dto); err != nil {
+		apperrors.ValidationError(c, err)
+		return
+	}
+
+	var staffID string
+	if userIDVal, exists := c.Get("userID"); exists {
+		if uid, ok := userIDVal.(uuid.UUID); ok {
+			staffID = uid.String()
+		} else if uStr, ok := userIDVal.(string); ok {
+			staffID = uStr
+		}
+	}
+
+	res, err := bc.service.CheckInBooking(id, &dto, staffID)
+	if err != nil {
+		apperrors.HandleError(c, err)
+		return
+	}
+
+	apperrors.Created(c, res)
+}
+
+// GetBotContext godoc
+// @Summary Obtener contexto consolidado del cliente para Vicki Bot
+// @Description Retorna perfil del cliente, órdenes de trabajo activas (no retiradas) y turnos futuros en una sola consulta.
+// @Tags Bot
+// @ID getBotContext
+// @Produce json
+// @Security bearer-jwt
+// @Param phone path string true "Número de teléfono del cliente"
+// @Success 200 {object} models.BotClientContextDto "OK"
+// @Failure 400 {object} apperrors.ErrorResponse "Bad Request"
+// @Failure 401 {object} apperrors.ErrorResponse "Unauthorized"
+// @Failure 403 {object} apperrors.ErrorResponse "Forbidden"
+// @Failure 500 {object} apperrors.ErrorResponse "Internal Server Error"
+// @Router /api/v1/bot/context/{phone} [get]
+func (bc *BookingController) GetBotContext(c *gin.Context) {
+	phone := c.Param("phone")
+
+	ctx, err := bc.service.GetBotContext(phone)
+	if err != nil {
+		apperrors.HandleError(c, err)
+		return
+	}
+
+	apperrors.OK(c, ctx)
 }

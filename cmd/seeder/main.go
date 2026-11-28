@@ -69,7 +69,7 @@ func main() {
 		emailFlag          = flag.String("email", "", "Admin user email address (non-interactive mode)")
 		passwordFlag       = flag.String("password", "", "Admin user initial password (non-interactive mode)")
 		nameFlag           = flag.String("name", "Pablo Mirazo (Super Admin)", "Admin user full name")
-		dniFlag            = flag.Int("dni", 30000000, "Admin user DNI document number")
+		dniFlag            = flag.Int64("dni", 30000000, "Admin user DNI or CUIT/CUIL document number")
 		addressFlag        = flag.String("address", "Calle 123", "Admin user address")
 		phoneFlag          = flag.String("phone", "5491100000000", "Admin user primary phone number")
 		secondaryPhoneFlag = flag.String("secondary-phone", "", "Admin user secondary phone number (optional)")
@@ -120,7 +120,7 @@ func main() {
 		adminEmail          string
 		adminPassword       string
 		adminName           string
-		adminDni            int
+		adminDni            int64
 		adminAddress        string
 		adminPhone          string
 		adminSecondaryPhone string
@@ -136,8 +136,8 @@ func main() {
 		adminEmail = promptString(reader, "Email del Administrador", "admin@viking.com")
 		adminName = promptString(reader, "Nombre Completo", *nameFlag)
 
-		dniStr := promptString(reader, "DNI", strconv.Itoa(*dniFlag))
-		if parsedDni, err := strconv.Atoi(dniStr); err == nil {
+		dniStr := promptString(reader, "DNI", strconv.FormatInt(*dniFlag, 10))
+		if parsedDni, err := strconv.ParseInt(dniStr, 10, 64); err == nil {
 			adminDni = parsedDni
 		} else {
 			adminDni = *dniFlag
@@ -196,7 +196,7 @@ func main() {
 
 	adminUser := &models.User{
 		Name:                 adminName,
-		Dni:                  int32(adminDni),
+		Dni:                  adminDni,
 		Address:              adminAddress,
 		PhoneNumber:          adminPhone,
 		SecondaryPhoneNumber: secPhonePtr,
@@ -237,7 +237,7 @@ func seedTestData(clientRoleID uuid.UUID, adminUserID string) {
 	// 1. Seed Sample Clients
 	type clientSeed struct {
 		Name    string
-		Dni     int32
+		Dni     int64
 		Address string
 		Phone   string
 		Email   string

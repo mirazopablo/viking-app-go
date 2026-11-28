@@ -86,7 +86,7 @@ func SetupRouter() *gin.Engine {
 	if err != nil {
 		log.Fatalf("[routes/routes.go] [SetupRouter] Failed to initialize Google Calendar Provider: %v", err)
 	}
-	bookingService := services.NewBookingService(bookingRepo, calendarProvider)
+	bookingService := services.NewBookingService(bookingRepo, calendarProvider, userRepo, workOrderRepo)
 
 	webhookDebounceService := services.NewWebhookDebounceService()
 
@@ -148,28 +148,42 @@ func SetupRouter() *gin.Engine {
 	{
 		apiV1.GET("/bookings/availability", bookingCtrl.GetAvailability)
 		apiV1.POST("/bookings", bookingCtrl.CreateBooking)
-		apiV1.GET("/bookings/today", bookingCtrl.GetTodayBookings)
-		apiV1.GET("/bookings/tomorrow", bookingCtrl.GetTomorrowBookings)
-		apiV1.GET("/bookings/date/:date", bookingCtrl.GetBookingsByDate)
-		apiV1.GET("/bookings/client/:phone", bookingCtrl.GetClientByPhone)
-		apiV1.PATCH("/bookings/:id/status", bookingCtrl.UpdateBookingStatus)
-		apiV1.PATCH("/bookings/:id/bot-status", bookingCtrl.UpdateBotStatus)
 
 		// Webhook for Evolution API (Public)
 		apiV1.POST("/webhook/whatsapp", webhookCtrl.HandleWhatsAppWebhook)
 
-		// Booking Blocks Routes (Protected)
+		// Protected Booking Management Routes (Staff Only)
+		bookingsProtected := apiV1.Group("/bookings")
+		bookingsProtected.Use(middlewares.AuthMiddleware(jwtService), middlewares.RequireStaffMiddleware())
+		{
+			bookingsProtected.GET("/today", bookingCtrl.GetTodayBookings)
+			bookingsProtected.GET("/tomorrow", bookingCtrl.GetTomorrowBookings)
+			bookingsProtected.GET("/date/:date", bookingCtrl.GetBookingsByDate)
+			bookingsProtected.GET("/client/:phone", bookingCtrl.GetClientByPhone)
+			bookingsProtected.PATCH("/:id/status", bookingCtrl.UpdateBookingStatus)
+			bookingsProtected.PATCH("/:id/bot-status", bookingCtrl.UpdateBotStatus)
+			bookingsProtected.POST("/:id/check-in", bookingCtrl.CheckInBooking)
+		}
+
+		// Protected Bot Context Routes (Staff Only)
+		botProtected := apiV1.Group("/bot")
+		botProtected.Use(middlewares.AuthMiddleware(jwtService), middlewares.RequireStaffMiddleware())
+		{
+			botProtected.GET("/context/:phone", bookingCtrl.GetBotContext)
+		}
+
+		// Booking Blocks Routes (Protected - Staff Only)
 		bookingBlocks := apiV1.Group("/bookings/blocks")
-		bookingBlocks.Use(middlewares.AuthMiddleware(jwtService))
+		bookingBlocks.Use(middlewares.AuthMiddleware(jwtService), middlewares.RequireStaffMiddleware())
 		{
 			bookingBlocks.GET("", bookingCtrl.ListBlocks)
 			bookingBlocks.POST("", bookingCtrl.CreateBlock)
 			bookingBlocks.DELETE("/:id", bookingCtrl.DeleteBlock)
 		}
 
-		// Invoice Routes (Protected)
+		// Invoice Routes (Protected - Staff Only)
 		invoiceGroup := apiV1.Group("/invoices")
-		invoiceGroup.Use(middlewares.AuthMiddleware(jwtService))
+		invoiceGroup.Use(middlewares.AuthMiddleware(jwtService), middlewares.RequireStaffMiddleware())
 		{
 			invoiceGroup.POST("", invoiceCtrl.CreateInvoice)
 			invoiceGroup.POST("/import-manual", invoiceCtrl.ImportManualInvoice)
@@ -177,9 +191,9 @@ func SetupRouter() *gin.Engine {
 			invoiceGroup.GET("/:id", invoiceCtrl.GetInvoiceByID)
 		}
 
-		// Sales Notes Routes (Protected - Internal non-fiscal sales)
+		// Sales Notes Routes (Protected - Internal non-fiscal sales, Staff Only)
 		salesNotesGroup := apiV1.Group("/sales-notes")
-		salesNotesGroup.Use(middlewares.AuthMiddleware(jwtService))
+		salesNotesGroup.Use(middlewares.AuthMiddleware(jwtService), middlewares.RequireStaffMiddleware())
 		{
 			salesNotesGroup.POST("", accountingCtrl.CreateSalesNote)
 			salesNotesGroup.GET("", accountingCtrl.GetSalesNotes)
@@ -187,9 +201,9 @@ func SetupRouter() *gin.Engine {
 			salesNotesGroup.POST("/:id/fiscalize", accountingCtrl.FiscalizeSalesNote)
 		}
 
-		// Accounting Dashboard Routes (Protected)
+		// Accounting Dashboard Routes (Protected - Staff Only)
 		accountingGroup := apiV1.Group("/accounting")
-		accountingGroup.Use(middlewares.AuthMiddleware(jwtService))
+		accountingGroup.Use(middlewares.AuthMiddleware(jwtService), middlewares.RequireStaffMiddleware())
 		{
 			accountingGroup.GET("/dashboard", accountingCtrl.GetDashboardMetrics)
 		}
@@ -205,10 +219,10 @@ func SetupRouter() *gin.Engine {
 	}
 
 	// =========================================================================
-	// PRIVATE ROUTES (Protected by Bearer JWT Middleware)
+	// PRIVATE ROUTES (Protected by Bearer JWT Middleware + Staff Role)
 	// =========================================================================
 	privateApi := r.Group("/api")
-	privateApi.Use(middlewares.AuthMiddleware(jwtService))
+	privateApi.Use(middlewares.AuthMiddleware(jwtService), middlewares.RequireStaffMiddleware())
 	{
 		// Home Controller
 		privateApi.GET("/", homeCtrl.Greeting)
@@ -281,7 +295,7 @@ func SetupRouter() *gin.Engine {
 	}
 
 	privateAuth := r.Group("/auth")
-	privateAuth.Use(middlewares.AuthMiddleware(jwtService))
+	privateAuth.Use(middlewares.AuthMiddleware(jwtService), middlewares.RequireStaffMiddleware())
 	{
 		// Signup is protected so only logged-in admins can register new users
 		privateAuth.POST("/signup", authCtrl.RegisterUser)

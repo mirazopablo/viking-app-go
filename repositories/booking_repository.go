@@ -3,6 +3,7 @@ package repositories
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/mirazopablo/viking-app-go/config"
 	"github.com/mirazopablo/viking-app-go/models"
@@ -26,6 +27,8 @@ type BookingRepository interface {
 	UpdateBotStatus(id string, botActive bool) error
 	Delete(id string) error
 	GetLatestBookingByPhone(phone string) (*models.Booking, error)
+	FindUpcomingByPhone(normalizedPhone string, phoneLast10 string, fromDate string, limit int) ([]models.Booking, error)
+	FindExpiredPendingBookings(cutoff time.Time) ([]models.Booking, error)
 }
 
 type bookingRepositoryImpl struct {
@@ -98,6 +101,35 @@ func (r *bookingRepositoryImpl) GetLatestBookingByPhone(phone string) (*models.B
 		return nil, err
 	}
 	return &booking, nil
+}
+
+func (r *bookingRepositoryImpl) FindUpcomingByPhone(normalizedPhone string, phoneLast10 string, fromDate string, limit int) ([]models.Booking, error) {
+	var bookings []models.Booking
+	queryBuilder := r.db.Where(
+		"type = ? AND date >= ? AND status NOT IN ?",
+		"booking",
+		fromDate,
+		[]string{"cancelled", "completed", "expired"},
+	)
+
+	if len(phoneLast10) == 10 {
+		queryBuilder = queryBuilder.Where("(phone = ? OR phone LIKE ?)", normalizedPhone, "%"+phoneLast10)
+	} else {
+		queryBuilder = queryBuilder.Where("phone = ?", normalizedPhone)
+	}
+
+	if limit <= 0 {
+		limit = 5
+	}
+
+	err := queryBuilder.Order("date ASC, time_slot_id ASC").Limit(limit).Find(&bookings).Error
+	return bookings, err
+}
+
+func (r *bookingRepositoryImpl) FindExpiredPendingBookings(cutoff time.Time) ([]models.Booking, error) {
+	var bookings []models.Booking
+	err := r.db.Where("type = ? AND status = ? AND created_at < ?", "booking", "pending_confirmation", cutoff).Find(&bookings).Error
+	return bookings, err
 }
 
 func containsDuplicateKeyError(err error) bool {

@@ -39,7 +39,6 @@ func main() {
 	// 3. Perform database auto-migration for models including PushSubscription, NotificationHistory & Budget
 	services.InitFirebase()
 	deviceTokenRepo := repositories.NewDeviceTokenRepository()
-	workers.StartCronJobs(deviceTokenRepo)
 	err := config.DB.AutoMigrate(
 		&models.Role{}, &models.User{}, &models.UserRole{},
 		&models.Device{}, &models.WorkOrder{}, &models.DiagnosticPoint{},
@@ -56,10 +55,29 @@ func main() {
 		log.Fatalf("[main.go] [main] Database auto-migration failed: %v", err)
 	}
 
-	// 4. Initialize Gin router and endpoints
+	// Replace legacy global unique index on bookings(date, time_slot_id) with a partial unique index
+	// so cancelled/expired bookings release the slot while preserving historical audit rows.
+	if err := config.DB.Exec(`DROP INDEX IF EXISTS idx_date_timeslot`).Error; err != nil {
+		log.Printf("[main.go] [main] Warning dropping legacy idx_date_timeslot: %v", err)
+	}
+	if err := config.DB.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_date_timeslot_active ON bookings (date, time_slot_id) WHERE status NOT IN ('cancelled', 'expired')`).Error; err != nil {
+		log.Fatalf("[main.go] [main] Failed to create partial unique index idx_date_timeslot_active: %v", err)
+	}
+
+	// 4. Start scheduled background jobs after migrations are guaranteed to be applied
+	bookingRepo := repositories.NewBookingRepository()
+	var calProv services.CalendarProvider
+	if cal, calErr := services.NewGoogleCalendarProvider(); calErr != nil {
+		log.Printf("[main.go] [main] Warning initializing Google Calendar Provider for workers: %v", calErr)
+	} else {
+		calProv = cal
+	}
+	workers.StartCronJobs(deviceTokenRepo, bookingRepo, calProv)
+
+	// 5. Initialize Gin router and endpoints
 	r := routes.SetupRouter()
 
-	// 5. Start HTTP server
+	// 6. Start HTTP server
 	port := ":" + config.AppConfig.ServerPort
 
 	log.Printf("App is running on port %s", port)

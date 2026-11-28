@@ -1234,6 +1234,12 @@ const docTemplate = `{
                         "description": "Tipo de equipo/servicio (general | pc | laptop | mobile | gaming)",
                         "name": "deviceType",
                         "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Anticipación mínima en horas para considerar un slot disponible",
+                        "name": "minLeadHours",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -1262,7 +1268,7 @@ const docTemplate = `{
             "get": {
                 "security": [
                     {
-                        "BearerAuth": []
+                        "bearer-jwt": []
                     }
                 ],
                 "description": "Retorna los bloqueos configurados",
@@ -1295,7 +1301,7 @@ const docTemplate = `{
             "post": {
                 "security": [
                     {
-                        "BearerAuth": []
+                        "bearer-jwt": []
                     }
                 ],
                 "description": "Crea una excepción de disponibilidad",
@@ -1347,7 +1353,7 @@ const docTemplate = `{
             "delete": {
                 "security": [
                     {
-                        "BearerAuth": []
+                        "bearer-jwt": []
                     }
                 ],
                 "description": "Elimina una excepción de disponibilidad",
@@ -1383,6 +1389,11 @@ const docTemplate = `{
         },
         "/api/v1/bookings/client/{phone}": {
             "get": {
+                "security": [
+                    {
+                        "bearer-jwt": []
+                    }
+                ],
                 "description": "Obtiene el nombre del cliente basado en su número de teléfono",
                 "produces": [
                     "application/json"
@@ -1419,6 +1430,11 @@ const docTemplate = `{
         },
         "/api/v1/bookings/date/{date}": {
             "get": {
+                "security": [
+                    {
+                        "bearer-jwt": []
+                    }
+                ],
                 "description": "Obtiene la lista de turnos (bookings) para una fecha específica.",
                 "produces": [
                     "application/json"
@@ -1458,6 +1474,11 @@ const docTemplate = `{
         },
         "/api/v1/bookings/today": {
             "get": {
+                "security": [
+                    {
+                        "bearer-jwt": []
+                    }
+                ],
                 "description": "Obtiene la lista de turnos (bookings) para el día de hoy automáticamente calculando la fecha.",
                 "produces": [
                     "application/json"
@@ -1488,6 +1509,11 @@ const docTemplate = `{
         },
         "/api/v1/bookings/tomorrow": {
             "get": {
+                "security": [
+                    {
+                        "bearer-jwt": []
+                    }
+                ],
                 "description": "Obtiene la lista de turnos (bookings) para el día de mañana automáticamente calculando la fecha.",
                 "produces": [
                     "application/json"
@@ -1518,6 +1544,11 @@ const docTemplate = `{
         },
         "/api/v1/bookings/{id}/bot-status": {
             "patch": {
+                "security": [
+                    {
+                        "bearer-jwt": []
+                    }
+                ],
                 "description": "Habilita o deshabilita la atención automática por bot (n8n/Evolution API)",
                 "consumes": [
                     "application/json"
@@ -1570,8 +1601,84 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/bookings/{id}/check-in": {
+            "post": {
+                "security": [
+                    {
+                        "bearer-jwt": []
+                    }
+                ],
+                "description": "Convierte atómicamente un turno existente en una orden de trabajo, resolviendo o creando cliente y equipo en una sola transacción.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Bookings"
+                ],
+                "summary": "Convertir turno en orden de trabajo (Frontdesk Check-In)",
+                "operationId": "checkInBooking",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID del turno (UUID)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Datos de ingreso físico",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.BookingCheckInDto"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/models.WorkOrderResponseDto"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apperrors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apperrors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apperrors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apperrors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/bookings/{id}/status": {
             "patch": {
+                "security": [
+                    {
+                        "bearer-jwt": []
+                    }
+                ],
                 "description": "Actualiza el estado del turno tanto en DB como en Google Calendar",
                 "consumes": [
                     "application/json"
@@ -1611,6 +1718,65 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apperrors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apperrors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/bot/context/{phone}": {
+            "get": {
+                "security": [
+                    {
+                        "bearer-jwt": []
+                    }
+                ],
+                "description": "Retorna perfil del cliente, órdenes de trabajo activas (no retiradas) y turnos futuros en una sola consulta.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Bot"
+                ],
+                "summary": "Obtener contexto consolidado del cliente para Vicki Bot",
+                "operationId": "getBotContext",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Número de teléfono del cliente",
+                        "name": "phone",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.BotClientContextDto"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apperrors.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apperrors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/apperrors.ErrorResponse"
                         }
@@ -3039,6 +3205,12 @@ const docTemplate = `{
                 "date": {
                     "type": "string"
                 },
+                "deviceBrand": {
+                    "type": "string"
+                },
+                "deviceModel": {
+                    "type": "string"
+                },
                 "deviceType": {
                     "type": "string"
                 },
@@ -3056,6 +3228,9 @@ const docTemplate = `{
                 },
                 "isFullDay": {
                     "type": "boolean"
+                },
+                "issueDescription": {
+                    "type": "string"
                 },
                 "notes": {
                     "type": "string"
@@ -3077,6 +3252,46 @@ const docTemplate = `{
                 },
                 "updatedAt": {
                     "type": "string"
+                },
+                "workOrderId": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.BookingCheckInDto": {
+            "type": "object",
+            "required": [
+                "serialNumber"
+            ],
+            "properties": {
+                "clientAddress": {
+                    "type": "string"
+                },
+                "clientDni": {
+                    "type": "integer"
+                },
+                "clientEmail": {
+                    "type": "string"
+                },
+                "deviceBrand": {
+                    "type": "string"
+                },
+                "deviceModel": {
+                    "type": "string"
+                },
+                "deviceType": {
+                    "type": "string"
+                },
+                "issueDescription": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "serialNumber": {
+                    "type": "string",
+                    "maxLength": 150,
+                    "minLength": 2
                 }
             }
         },
@@ -3093,10 +3308,19 @@ const docTemplate = `{
                 "date": {
                     "type": "string"
                 },
+                "deviceBrand": {
+                    "type": "string"
+                },
+                "deviceModel": {
+                    "type": "string"
+                },
                 "deviceType": {
                     "type": "string"
                 },
                 "fullName": {
+                    "type": "string"
+                },
+                "issueDescription": {
                     "type": "string"
                 },
                 "notes": {
@@ -3121,6 +3345,29 @@ const docTemplate = `{
                 },
                 "status": {
                     "type": "string"
+                }
+            }
+        },
+        "models.BotClientContextDto": {
+            "type": "object",
+            "properties": {
+                "activeWorkOrders": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.WorkOrderSummaryDto"
+                    }
+                },
+                "client": {
+                    "$ref": "#/definitions/models.UserResponseDto"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "upcomingBookings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.Booking"
+                    }
                 }
             }
         },

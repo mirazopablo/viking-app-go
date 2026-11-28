@@ -1,9 +1,13 @@
 package services
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"log"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -13,7 +17,21 @@ import (
 var (
 	// ErrInvalidToken indicates the token is malformed or expired.
 	ErrInvalidToken = errors.New("invalid or expired JWT token")
+
+	testSecretOnce sync.Once
+	testSecretKey  string
 )
+
+func getEphemeralTestSecret() string {
+	testSecretOnce.Do(func() {
+		buf := make([]byte, 32)
+		if _, err := rand.Read(buf); err != nil {
+			log.Fatalf("[services/jwt_service.go] Failed to generate ephemeral test JWT secret: %v", err)
+		}
+		testSecretKey = hex.EncodeToString(buf)
+	})
+	return testSecretKey
+}
 
 // JWTClaims defines custom claims embedded in our JWT token.
 type JWTClaims struct {
@@ -44,7 +62,11 @@ func NewJWTService() JWTService {
 		secret = os.Getenv("JWT_SECRET")
 	}
 	if secret == "" {
-		secret = "super-secret-viking-key-change-in-prod"
+		if os.Getenv("APP_ENV") == "test" {
+			secret = getEphemeralTestSecret()
+		} else {
+			log.Fatalf("[services/jwt_service.go] JWT_SECRET environment variable is required")
+		}
 	}
 
 	expirationHours := 4
