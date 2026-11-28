@@ -10,8 +10,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/mirazopablo/viking-app-go/apperrors"
+	"github.com/mirazopablo/viking-app-go/config"
 	"github.com/mirazopablo/viking-app-go/models"
 	"github.com/mirazopablo/viking-app-go/repositories"
+	"github.com/mirazopablo/viking-app-go/utils"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -23,6 +27,7 @@ var (
 type BookingService interface {
 	GetAvailability(date string, deviceType string, minLeadHours int) (*models.AvailabilityResponseDto, error)
 	CreateBooking(dto *models.BookingCreateDto) (*models.BookingResponseDto, error)
+	CheckInBooking(bookingID string, dto *models.BookingCheckInDto, staffID string) (*models.WorkOrderResponseDto, error)
 	GetBookingsByDate(date string) ([]models.Booking, error)
 	UpdateBookingStatus(id string, dto *models.UpdateBookingStatusDto) error
 	UpdateBotStatus(id string, dto *models.UpdateBotStatusDto) error
@@ -179,16 +184,19 @@ func (s *bookingServiceImpl) CreateBooking(dto *models.BookingCreateDto) (*model
 		return nil, apperrors.NewBadRequest(apperrors.CodeBusinessRule, "workshop is closed on Saturday afternoons after 13:30")
 	}
 
-	normalizedPhone := normalizePhone(dto.Phone)
+	normalizedPhone := utils.NormalizePhone(dto.Phone)
 
 	booking := &models.Booking{
-		FullName:   dto.FullName,
-		Phone:      normalizedPhone,
-		DeviceType: dto.DeviceType,
-		Date:       cleanDate,
-		TimeSlotID: normalizedSlotID,
-		Notes:      dto.Notes,
-		Status:     "pending_confirmation",
+		FullName:         dto.FullName,
+		Phone:            normalizedPhone,
+		DeviceType:       dto.DeviceType,
+		DeviceBrand:      strings.TrimSpace(dto.DeviceBrand),
+		DeviceModel:      strings.TrimSpace(dto.DeviceModel),
+		IssueDescription: strings.TrimSpace(dto.IssueDescription),
+		Date:             cleanDate,
+		TimeSlotID:       normalizedSlotID,
+		Notes:            dto.Notes,
+		Status:           "pending_confirmation",
 	}
 
 	// 1. Save in DB (Locks by UniqueIndex constraint)
@@ -212,6 +220,209 @@ func (s *bookingServiceImpl) CreateBooking(dto *models.BookingCreateDto) (*model
 		BookingID: saved.ID,
 		Status:    saved.Status,
 	}, nil
+}
+
+func (s *bookingServiceImpl) CheckInBooking(bookingID string, dto *models.BookingCheckInDto, staffID string) (*models.WorkOrderResponseDto, error) {
+	serialNumber := strings.TrimSpace(dto.SerialNumber)
+	if len(serialNumber) < 2 {
+		return nil, apperrors.NewBadRequest(apperrors.CodeValidationError, "serialNumber must be at least 2 characters")
+	}
+
+	if dto.ClientDni != 0 && !models.ValidateDniOrCuit(dto.ClientDni) {
+		return nil, apperrors.NewBadRequest(
+			apperrors.CodeValidationError,
+			"Invalid DNI or CUIT/CUIL: must be 7 to 9 digits (DNI) or 11 digits without hyphens (CUIT/CUIL)",
+		)
+	}
+
+	clientEmail := strings.TrimSpace(dto.ClientEmail)
+	clientAddress := strings.TrimSpace(dto.ClientAddress)
+
+	// Generate security code before opening the DB transaction so bcrypt does not hold row locks.
+	plainCode, hashedCode, err := generateSecurityCode()
+	if err != nil {
+		return nil, err
+	}
+
+	var savedWO models.WorkOrder
+	var updatedBooking *models.Booking
+
+	err = config.DB.Transaction(func(tx *gorm.DB) error {
+		var booking models.Booking
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&booking, "id = ?", bookingID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperrors.NewNotFound(apperrors.CodeResourceNotFound, "Booking not found")
+			}
+			return err
+		}
+
+		if booking.Type == "block" {
+			return apperrors.NewBadRequest(apperrors.CodeBusinessRule, "Cannot check in a schedule block")
+		}
+		if (booking.WorkOrderID != nil && *booking.WorkOrderID != "") || strings.EqualFold(booking.Status, "completed") {
+			return apperrors.NewConflict(apperrors.CodeConflict, "Booking already checked in")
+		}
+		if strings.EqualFold(booking.Status, "cancelled") || strings.EqualFold(booking.Status, "expired") {
+			return apperrors.NewConflict(apperrors.CodeConflict, "Cannot check in a cancelled or expired booking")
+		}
+
+		normalizedPhone := utils.NormalizePhone(booking.Phone)
+		last10 := utils.PhoneLast10Digits(normalizedPhone)
+
+		var existingUser models.User
+		userQuery := tx.Model(&models.User{})
+		if len(last10) == 10 {
+			userQuery = userQuery.Where("phone_number = ? OR phone_number = ? OR phone_number LIKE ?", normalizedPhone, booking.Phone, "%"+last10)
+		} else {
+			userQuery = userQuery.Where("phone_number = ? OR phone_number = ?", normalizedPhone, booking.Phone)
+		}
+
+		userErr := userQuery.First(&existingUser).Error
+		if userErr != nil && !errors.Is(userErr, gorm.ErrRecordNotFound) {
+			return userErr
+		}
+
+		var clientIDPtr *string
+		clientName := booking.FullName
+		clientDni := dto.ClientDni
+		clientPhone := normalizedPhone
+		if clientPhone == "" {
+			clientPhone = booking.Phone
+		}
+
+		if userErr == nil {
+			uid := existingUser.ID.String()
+			clientIDPtr = &uid
+			clientName = existingUser.Name
+			clientDni = existingUser.Dni
+			clientPhone = existingUser.PhoneNumber
+		} else if dto.ClientDni != 0 && clientEmail != "" {
+			var emailCount int64
+			if err := tx.Model(&models.User{}).Where("email = ?", clientEmail).Count(&emailCount).Error; err != nil {
+				return err
+			}
+			if emailCount > 0 {
+				return apperrors.NewConflict(apperrors.CodeAuthEmailExists, "Email already registered")
+			}
+
+			var dniCount int64
+			if err := tx.Model(&models.User{}).Where("dni = ?", dto.ClientDni).Count(&dniCount).Error; err != nil {
+				return err
+			}
+			if dniCount > 0 {
+				return apperrors.NewConflict(apperrors.CodeConflict, "DNI or CUIT/CUIL is already registered")
+			}
+
+			var clientRole models.Role
+			if err := tx.Where("UPPER(TRIM(name)) IN ?", []string{models.RoleClient, "CLIENT"}).First(&clientRole).Error; err != nil {
+				return fmt.Errorf("client role %s not configured: %w", models.RoleClient, err)
+			}
+
+			newUser := &models.User{
+				Name:        booking.FullName,
+				Dni:         dto.ClientDni,
+				Address:     clientAddress,
+				PhoneNumber: clientPhone,
+				Email:       clientEmail,
+			}
+			if err := tx.Create(newUser).Error; err != nil {
+				return err
+			}
+			if err := tx.Create(&models.UserRole{UserID: newUser.ID, RoleID: clientRole.ID}).Error; err != nil {
+				return err
+			}
+
+			uid := newUser.ID.String()
+			clientIDPtr = &uid
+			clientName = newUser.Name
+			clientDni = newUser.Dni
+			clientPhone = newUser.PhoneNumber
+		}
+
+		deviceType := firstNonEmpty(dto.DeviceType, booking.DeviceType, "general")
+		deviceBrand := firstNonEmpty(dto.DeviceBrand, booking.DeviceBrand, "Genérico")
+		deviceModel := firstNonEmpty(dto.DeviceModel, booking.DeviceModel, "A confirmar")
+
+		var device models.Device
+		deviceErr := tx.Where("serial_number = ?", serialNumber).First(&device).Error
+		if deviceErr != nil && !errors.Is(deviceErr, gorm.ErrRecordNotFound) {
+			return deviceErr
+		}
+		if errors.Is(deviceErr, gorm.ErrRecordNotFound) {
+			device = models.Device{
+				Type:         deviceType,
+				Brand:        deviceBrand,
+				Model:        deviceModel,
+				SerialNumber: serialNumber,
+				UserID:       clientIDPtr,
+				UserName:     clientName,
+				UserDni:      clientDni,
+				UserPhone:    clientPhone,
+			}
+			if err := tx.Create(&device).Error; err != nil {
+				return err
+			}
+		} else if device.UserID == nil && clientIDPtr != nil {
+			device.UserID = clientIDPtr
+			device.UserName = clientName
+			device.UserDni = clientDni
+			device.UserPhone = clientPhone
+			if err := tx.Save(&device).Error; err != nil {
+				return err
+			}
+		}
+
+		issueDesc := firstNonEmpty(dto.IssueDescription, booking.IssueDescription, booking.Notes, "Revisión técnica")
+		notes := mergeNotes(booking.Notes, dto.Notes)
+
+		var staffPtr *string
+		if trimmedStaff := strings.TrimSpace(staffID); trimmedStaff != "" {
+			staffPtr = &trimmedStaff
+		}
+
+		deviceID := device.ID
+		wo := &models.WorkOrder{
+			ClientID:             clientIDPtr,
+			DeviceID:             &deviceID,
+			StaffID:              staffPtr,
+			SecurityCodeHash:     hashedCode,
+			ClientNameSnapshot:   clientName,
+			ClientDniSnapshot:    clientDni,
+			ClientPhoneSnapshot:  clientPhone,
+			DeviceBrandSnapshot:  device.Brand,
+			DeviceModelSnapshot:  device.Model,
+			DeviceSerialSnapshot: device.SerialNumber,
+			IssueDescription:     issueDesc,
+			Notes:                notes,
+			RepairStatus:         models.StatusReceived,
+		}
+		if err := tx.Create(wo).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Model(&models.Booking{}).Where("id = ?", booking.ID).Updates(map[string]interface{}{
+			"status":        "completed",
+			"work_order_id": wo.ID,
+		}).Error; err != nil {
+			return err
+		}
+
+		booking.Status = "completed"
+		updatedBooking = &booking
+
+		return tx.Preload("Client").Preload("Device").Preload("Staff").First(&savedWO, "id = ?", wo.ID).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if updatedBooking != nil && updatedBooking.GoogleEventID != "" {
+		_ = s.calendarProv.UpdateEventStatus(updatedBooking)
+	}
+
+	res := toWorkOrderResponseDto(&savedWO)
+	res.SecurityCode = plainCode
+	return res, nil
 }
 
 func (s *bookingServiceImpl) GetBookingsByDate(date string) ([]models.Booking, error) {
@@ -336,9 +547,9 @@ func (s *bookingServiceImpl) DeleteBlock(id string) error {
 }
 
 func (s *bookingServiceImpl) GetClientByPhone(phone string) (*models.User, error) {
-	phone = normalizePhone(phone)
+	phone = utils.NormalizePhone(phone)
 	userRepo := repositories.NewUserRepository()
-	
+
 	user, err := userRepo.FindByPhone(phone)
 	if err != nil {
 		return nil, err
@@ -365,24 +576,25 @@ func extractDate(input string) string {
 	return input
 }
 
-// normalizePhone normalizes a phone number to WhatsApp Evolution API standard (e.g. 5492604845789)
-func normalizePhone(phone string) string {
-	re := regexp.MustCompile("[^0-9]")
-	clean := re.ReplaceAllString(phone, "")
-
-	if strings.HasPrefix(clean, "0") {
-		clean = clean[1:]
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			return trimmed
+		}
 	}
+	return ""
+}
 
-	if len(clean) == 10 {
-		return "549" + clean
+func mergeNotes(existing, incoming string) string {
+	base := strings.TrimSpace(existing)
+	extra := strings.TrimSpace(incoming)
+	if extra == "" {
+		return base
 	}
-
-	if len(clean) == 12 && strings.HasPrefix(clean, "54") {
-		return "549" + clean[2:]
+	if base == "" || base == extra {
+		return extra
 	}
-
-	return clean
+	return base + "\n" + extra
 }
 
 func loadArgentinaLocation() *time.Location {

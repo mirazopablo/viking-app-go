@@ -9,6 +9,7 @@ import (
 	"github.com/mirazopablo/viking-app-go/apperrors"
 	"github.com/mirazopablo/viking-app-go/models"
 	"github.com/mirazopablo/viking-app-go/repositories"
+	"github.com/mirazopablo/viking-app-go/utils"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -95,12 +96,18 @@ func (s *userServiceImpl) RegisterUser(req *models.RegisterDto) (*models.UserRes
 		passwordPtr = &hashedStr
 	}
 
+	var secondaryPhonePtr *string
+	if req.SecondaryPhoneNumber != nil && strings.TrimSpace(*req.SecondaryPhoneNumber) != "" {
+		normalizedSecondary := utils.NormalizePhone(*req.SecondaryPhoneNumber)
+		secondaryPhonePtr = &normalizedSecondary
+	}
+
 	user := &models.User{
 		Name:                 req.Name,
 		Dni:                  req.Dni,
 		Address:              req.Address,
-		PhoneNumber:          req.PhoneNumber,
-		SecondaryPhoneNumber: req.SecondaryPhoneNumber,
+		PhoneNumber:          utils.NormalizePhone(req.PhoneNumber),
+		SecondaryPhoneNumber: secondaryPhonePtr,
 		Email:                req.Email,
 		Password:             passwordPtr,
 	}
@@ -251,10 +258,15 @@ func (s *userServiceImpl) UpdateUser(id string, req *models.UpdateUserDto) (*mod
 		user.Address = *req.Address
 	}
 	if req.PhoneNumber != nil && strings.TrimSpace(*req.PhoneNumber) != "" {
-		user.PhoneNumber = strings.TrimSpace(*req.PhoneNumber)
+		user.PhoneNumber = utils.NormalizePhone(*req.PhoneNumber)
 	}
 	if req.SecondaryPhoneNumber != nil {
-		user.SecondaryPhoneNumber = req.SecondaryPhoneNumber
+		if strings.TrimSpace(*req.SecondaryPhoneNumber) != "" {
+			normalizedSecondary := utils.NormalizePhone(*req.SecondaryPhoneNumber)
+			user.SecondaryPhoneNumber = &normalizedSecondary
+		} else {
+			user.SecondaryPhoneNumber = req.SecondaryPhoneNumber
+		}
 	}
 
 	if req.Password != nil && strings.TrimSpace(*req.Password) != "" {
