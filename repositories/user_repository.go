@@ -16,6 +16,7 @@ type UserRepository interface {
 	CreateWithRole(user *models.User, roleID uuid.UUID) error
 	FindByID(id string) (*models.User, error)
 	FindByEmail(email string) (*models.User, error)
+	FindByDNI(dni int64) (*models.User, error)
 	FindAll(page, limit int) ([]models.User, int64, error)
 	Search(id, dni, name, email, phone, query string, page, limit int) ([]models.User, int64, error)
 	Update(user *models.User) error
@@ -73,6 +74,19 @@ func (r *userRepositoryImpl) FindByID(id string) (*models.User, error) {
 func (r *userRepositoryImpl) FindByEmail(email string) (*models.User, error) {
 	var user models.User
 	err := config.DB.Preload("UserRoles.Role").Where("email = ?", email).First(&user).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &user, nil
+}
+
+// FindByDNI retrieves a user by their DNI or CUIT/CUIL number, preloading roles.
+func (r *userRepositoryImpl) FindByDNI(dni int64) (*models.User, error) {
+	var user models.User
+	err := config.DB.Preload("UserRoles.Role").Where("dni = ?", dni).First(&user).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -145,14 +159,26 @@ func (r *userRepositoryImpl) Search(id, dni, name, email, phone, query string, p
 	return users, total, err
 }
 
-// Update modifies an existing user record without altering role associations.
+// Update modifies an existing user record without altering role associations,
+// and propagates updated contact snapshots to associated devices.
 func (r *userRepositoryImpl) Update(user *models.User) error {
-	return config.DB.Save(user).Error
+	return config.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Save(user).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.Device{}).
+			Where("user_id = ?", user.ID.String()).
+			Updates(map[string]interface{}{
+				"user_name":  user.Name,
+				"user_dni":   user.Dni,
+				"user_phone": user.PhoneNumber,
+			}).Error
+	})
 }
 
 // UpdateWithRole modifies an existing user record and updates their primary role association using GORM.
 func (r *userRepositoryImpl) UpdateWithRole(user *models.User, roleID uuid.UUID) error {
-	if err := config.DB.Save(user).Error; err != nil {
+	if err := r.Update(user); err != nil {
 		return err
 	}
 
@@ -160,7 +186,7 @@ func (r *userRepositoryImpl) UpdateWithRole(user *models.User, roleID uuid.UUID)
 		UserID: user.ID,
 		RoleID: roleID,
 	}
-	
+
 	// Replace existing associations
 	return config.DB.Model(user).Association("UserRoles").Replace(userRole)
 }

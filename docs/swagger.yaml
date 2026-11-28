@@ -744,7 +744,7 @@ definitions:
         example: Calle Valhalla 123
         type: string
       dni:
-        example: 30123456
+        example: 20301234567
         type: integer
       email:
         example: admin@viking.com
@@ -934,10 +934,37 @@ definitions:
     required:
     - botActive
     type: object
+  models.UpdateUserDto:
+    properties:
+      address:
+        example: Calle Valhalla 123
+        type: string
+      dni:
+        example: 20301234567
+        type: integer
+      name:
+        example: Viking Admin
+        maxLength: 150
+        minLength: 2
+        type: string
+      password:
+        example: secret123
+        minLength: 6
+        type: string
+      phoneNumber:
+        example: "5491112345678"
+        type: string
+      roleId:
+        example: 123e4567-e89b-12d3-a456-426614174000
+        type: string
+      secondaryPhoneNumber:
+        example: "5491187654321"
+        type: string
+    type: object
   models.UserAutocompleteDto:
     properties:
       dni:
-        example: 30123456
+        example: 20301234567
         type: integer
       id:
         example: 123e4567-e89b-12d3-a456-426614174000
@@ -955,7 +982,7 @@ definitions:
         example: Calle Valhalla 123
         type: string
       dni:
-        example: 30123456
+        example: 20301234567
         type: integer
       email:
         example: admin@viking.com
@@ -1679,7 +1706,8 @@ paths:
     patch:
       consumes:
       - application/json
-      description: Actualiza un usuario existente
+      description: Actualiza un usuario existente (soporta edición de DNI a CUIT/CUIL
+        manteniendo email inmutable)
       operationId: updateUser
       parameters:
       - description: User UUID
@@ -1693,7 +1721,7 @@ paths:
         name: user
         required: true
         schema:
-          $ref: '#/definitions/models.RegisterDto'
+          $ref: '#/definitions/models.UpdateUserDto'
       produces:
       - application/json
       responses:
@@ -1701,6 +1729,18 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/models.UserResponseDto'
+        "400":
+          description: Validation error
+          schema:
+            $ref: '#/definitions/apperrors.ErrorResponse'
+        "404":
+          description: User not found
+          schema:
+            $ref: '#/definitions/apperrors.ErrorResponse'
+        "409":
+          description: DNI or CUIT/CUIL conflict
+          schema:
+            $ref: '#/definitions/apperrors.ErrorResponse'
       security:
       - bearer-jwt: []
       summary: Actualizar Usuario

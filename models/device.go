@@ -16,7 +16,7 @@ type Device struct {
 	SerialNumber string    `gorm:"type:varchar(150);uniqueIndex;not null" json:"serialNumber"`
 	UserID       *string   `gorm:"type:uuid;index" json:"userId,omitempty"`
 	UserName     string    `gorm:"type:varchar(150);" json:"userName"`
-	UserDni      int32     `gorm:"type:integer;" json:"userDni"`
+	UserDni      int64     `gorm:"type:bigint;" json:"userDni"`
 	UserPhone    string    `gorm:"type:varchar(50);" json:"userPhone"`
 	User         User      `gorm:"foreignKey:UserID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;" json:"-"`
 	CreatedAt    time.Time `json:"createdAt"`
@@ -59,6 +59,6 @@ type DeviceResponseDto struct {
 	SerialNumber string `json:"serialNumber"`
 	UserID       string `json:"userId"`
 	UserName     string `json:"userName"`
-	UserDni      int32  `json:"userDni"`
+	UserDni      int64  `json:"userDni"`
 	UserPhone    string `json:"userPhone"`
 }

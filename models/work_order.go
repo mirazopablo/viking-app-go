@@ -25,10 +25,10 @@ type WorkOrder struct {
 	Client               User           `gorm:"foreignKey:ClientID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;" json:"-"`
 	DeviceID             *string        `gorm:"type:uuid;index" json:"deviceId,omitempty"`
 	Device               Device         `gorm:"foreignKey:DeviceID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;" json:"-"`
-	SecurityCodeHash     string         `gorm:"type:varchar(255);column:security_code_hash;" json:"-"`
-	ClientNameSnapshot   string         `gorm:"type:varchar(150);" json:"clientName"`
-	ClientDniSnapshot    int32          `json:"clientDni"`
-	ClientPhoneSnapshot  string         `gorm:"type:varchar(50);" json:"clientPhone"`
+	SecurityCodeHash     string    `gorm:"type:varchar(255);column:security_code_hash;" json:"-"`
+	ClientNameSnapshot   string    `gorm:"type:varchar(150);" json:"clientName"`
+	ClientDniSnapshot    int64     `gorm:"type:bigint;" json:"clientDni"`
+	ClientPhoneSnapshot  string    `gorm:"type:varchar(50);" json:"clientPhone"`
 	DeviceBrandSnapshot  string         `gorm:"type:varchar(100);" json:"deviceBrand"`
 	DeviceModelSnapshot  string         `gorm:"type:varchar(150);" json:"deviceModel"`
 	DeviceSerialSnapshot string         `gorm:"type:varchar(150);" json:"deviceSerialNumber"`
@@ -69,7 +69,7 @@ type WorkOrderResponseDto struct {
 	SecurityCode       string `json:"securityCode,omitempty"`
 	ClientID           string `json:"clientId"`
 	ClientName         string `json:"clientName"`
-	ClientDni          int32  `json:"clientDni"`
+	ClientDni          int64  `json:"clientDni"`
 	ClientPhone        string `json:"clientPhone"`
 	DeviceID           string `json:"deviceId"`
 	DeviceBrand        string `json:"deviceBrand"`
@@ -114,7 +114,7 @@ type WorkOrderPublicQueryRequestDto struct {
 
 // WorkOrderPublicDniQueryRequestDto defines the input payload for client public inquiries by DNI.
 type WorkOrderPublicDniQueryRequestDto struct {
-	ClientDni    int32  `json:"clientDni" binding:"required"`
+	ClientDni    int64  `json:"clientDni" binding:"required"`
 	SecurityCode string `json:"securityCode" binding:"required"`
 }
 

@@ -897,7 +897,7 @@ const docTemplate = `{
                         "bearer-jwt": []
                     }
                 ],
-                "description": "Actualiza un usuario existente",
+                "description": "Actualiza un usuario existente (soporta edición de DNI a CUIT/CUIL manteniendo email inmutable)",
                 "consumes": [
                     "application/json"
                 ],
@@ -924,7 +924,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/models.RegisterDto"
+                            "$ref": "#/definitions/models.UpdateUserDto"
                         }
                     }
                 ],
@@ -933,6 +933,24 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/models.UserResponseDto"
+                        }
+                    },
+                    "400": {
+                        "description": "Validation error",
+                        "schema": {
+                            "$ref": "#/definitions/apperrors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "User not found",
+                        "schema": {
+                            "$ref": "#/definitions/apperrors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "DNI or CUIT/CUIL conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apperrors.ErrorResponse"
                         }
                     }
                 }
@@ -4014,7 +4032,7 @@ const docTemplate = `{
                 },
                 "dni": {
                     "type": "integer",
-                    "example": 30123456
+                    "example": 20301234567
                 },
                 "email": {
                     "type": "string",
@@ -4282,12 +4300,48 @@ const docTemplate = `{
                 }
             }
         },
+        "models.UpdateUserDto": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string",
+                    "example": "Calle Valhalla 123"
+                },
+                "dni": {
+                    "type": "integer",
+                    "example": 20301234567
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 150,
+                    "minLength": 2,
+                    "example": "Viking Admin"
+                },
+                "password": {
+                    "type": "string",
+                    "minLength": 6,
+                    "example": "secret123"
+                },
+                "phoneNumber": {
+                    "type": "string",
+                    "example": "5491112345678"
+                },
+                "roleId": {
+                    "type": "string",
+                    "example": "123e4567-e89b-12d3-a456-426614174000"
+                },
+                "secondaryPhoneNumber": {
+                    "type": "string",
+                    "example": "5491187654321"
+                }
+            }
+        },
         "models.UserAutocompleteDto": {
             "type": "object",
             "properties": {
                 "dni": {
                     "type": "integer",
-                    "example": 30123456
+                    "example": 20301234567
                 },
                 "id": {
                     "type": "string",
@@ -4312,7 +4366,7 @@ const docTemplate = `{
                 },
                 "dni": {
                     "type": "integer",
-                    "example": 30123456
+                    "example": 20301234567
                 },
                 "email": {
                     "type": "string",

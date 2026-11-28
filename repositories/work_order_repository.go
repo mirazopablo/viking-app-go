@@ -16,7 +16,7 @@ type WorkOrderRepository interface {
 	FindByID(id string) (*models.WorkOrder, error)
 	FindAll() ([]models.WorkOrder, error)
 	Search(staffId string, clientDni string, deviceSerialNumber string, query string) ([]models.WorkOrder, error)
-	FindByClientDNI(clientDni int32) ([]models.WorkOrder, error)
+	FindByClientDNI(clientDni int64) ([]models.WorkOrder, error)
 	Update(wo *models.WorkOrder) (*models.WorkOrder, error)
 	Delete(id string) error
 }
@@ -106,7 +106,7 @@ func (r *workOrderRepositoryImpl) Delete(id string) error {
 	return nil
 }
 
-func (r *workOrderRepositoryImpl) FindByClientDNI(clientDni int32) ([]models.WorkOrder, error) {
+func (r *workOrderRepositoryImpl) FindByClientDNI(clientDni int64) ([]models.WorkOrder, error) {
 	var orders []models.WorkOrder
 	err := r.db.Preload("Client").Preload("Device").Preload("Staff").
 		Joins("LEFT JOIN users AS client_user ON client_user.id = work_orders.client_id").

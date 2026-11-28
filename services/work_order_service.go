@@ -31,7 +31,7 @@ type WorkOrderService interface {
 	SearchWorkOrders(staffId string, clientDni string, deviceSerialNumber string, query string) ([]models.WorkOrderSummaryDto, error)
 	DeleteWorkOrder(id string) error
 	GetPublicWorkOrderStatus(id string, securityCode string) (*models.WorkOrderPublicStatusResponseDto, error)
-	GetPublicWorkOrderStatusByDNI(clientDni int32, securityCode string) (*models.WorkOrderPublicStatusResponseDto, error)
+	GetPublicWorkOrderStatusByDNI(clientDni int64, securityCode string) (*models.WorkOrderPublicStatusResponseDto, error)
 }
 
 func generateSecurityCode() (string, string, error) {
@@ -354,7 +354,7 @@ func (s *workOrderServiceImpl) GetPublicWorkOrderStatus(id string, securityCode 
 	}, nil
 }
 
-func (s *workOrderServiceImpl) GetPublicWorkOrderStatusByDNI(clientDni int32, securityCode string) (*models.WorkOrderPublicStatusResponseDto, error) {
+func (s *workOrderServiceImpl) GetPublicWorkOrderStatusByDNI(clientDni int64, securityCode string) (*models.WorkOrderPublicStatusResponseDto, error) {
 	if clientDni <= 0 || strings.TrimSpace(securityCode) == "" {
 		return nil, ErrInvalidSecurityCode
 	}
