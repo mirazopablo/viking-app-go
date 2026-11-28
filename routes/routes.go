@@ -86,7 +86,7 @@ func SetupRouter() *gin.Engine {
 	if err != nil {
 		log.Fatalf("[routes/routes.go] [SetupRouter] Failed to initialize Google Calendar Provider: %v", err)
 	}
-	bookingService := services.NewBookingService(bookingRepo, calendarProvider)
+	bookingService := services.NewBookingService(bookingRepo, calendarProvider, userRepo, workOrderRepo)
 
 	webhookDebounceService := services.NewWebhookDebounceService()
 
@@ -163,6 +163,13 @@ func SetupRouter() *gin.Engine {
 			bookingsProtected.PATCH("/:id/status", bookingCtrl.UpdateBookingStatus)
 			bookingsProtected.PATCH("/:id/bot-status", bookingCtrl.UpdateBotStatus)
 			bookingsProtected.POST("/:id/check-in", bookingCtrl.CheckInBooking)
+		}
+
+		// Protected Bot Context Routes (Staff Only)
+		botProtected := apiV1.Group("/bot")
+		botProtected.Use(middlewares.AuthMiddleware(jwtService), middlewares.RequireStaffMiddleware())
+		{
+			botProtected.GET("/context/:phone", bookingCtrl.GetBotContext)
 		}
 
 		// Booking Blocks Routes (Protected - Staff Only)

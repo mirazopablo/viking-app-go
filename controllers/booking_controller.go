@@ -381,3 +381,29 @@ func (bc *BookingController) CheckInBooking(c *gin.Context) {
 
 	apperrors.Created(c, res)
 }
+
+// GetBotContext godoc
+// @Summary Obtener contexto consolidado del cliente para Vicki Bot
+// @Description Retorna perfil del cliente, órdenes de trabajo activas (no retiradas) y turnos futuros en una sola consulta.
+// @Tags Bot
+// @ID getBotContext
+// @Produce json
+// @Security bearer-jwt
+// @Param phone path string true "Número de teléfono del cliente"
+// @Success 200 {object} models.BotClientContextDto "OK"
+// @Failure 400 {object} apperrors.ErrorResponse "Bad Request"
+// @Failure 401 {object} apperrors.ErrorResponse "Unauthorized"
+// @Failure 403 {object} apperrors.ErrorResponse "Forbidden"
+// @Failure 500 {object} apperrors.ErrorResponse "Internal Server Error"
+// @Router /api/v1/bot/context/{phone} [get]
+func (bc *BookingController) GetBotContext(c *gin.Context) {
+	phone := c.Param("phone")
+
+	ctx, err := bc.service.GetBotContext(phone)
+	if err != nil {
+		apperrors.HandleError(c, err)
+		return
+	}
+
+	apperrors.OK(c, ctx)
+}
