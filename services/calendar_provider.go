@@ -93,8 +93,23 @@ func (p *googleCalendarProvider) GetOccupiedSlots(date string, targetSlots []mod
 	occupied := make(map[string]bool)
 
 	for _, item := range events.Items {
-		if item.Start == nil || item.End == nil || item.Start.DateTime == "" {
-			continue // skip full day events or invalid ones
+		if item.Start == nil || item.End == nil {
+			continue
+		}
+
+		// Handle Google Calendar all-day events (holidays, closures, vacations)
+		if item.Start.Date != "" && item.Start.DateTime == "" {
+			if item.End.Date != "" && item.End.Date <= date {
+				continue
+			}
+			for _, slot := range targetSlots {
+				occupied[slot.ID] = true
+			}
+			continue
+		}
+
+		if item.Start.DateTime == "" {
+			continue
 		}
 
 		eventStart, err1 := time.Parse(time.RFC3339, item.Start.DateTime)
