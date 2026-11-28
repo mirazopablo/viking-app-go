@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/mirazopablo/viking-app-go/apperrors"
 	"github.com/mirazopablo/viking-app-go/models"
 	"github.com/mirazopablo/viking-app-go/services"
@@ -333,4 +334,50 @@ func (bc *BookingController) GetClientByPhone(c *gin.Context) {
 		"fullName": user.Name,
 		"phone":    user.PhoneNumber,
 	})
+}
+
+// CheckInBooking godoc
+// @Summary Convertir turno en orden de trabajo (Frontdesk Check-In)
+// @Description Convierte atómicamente un turno existente en una orden de trabajo, resolviendo o creando cliente y equipo en una sola transacción.
+// @Tags Bookings
+// @ID checkInBooking
+// @Accept json
+// @Produce json
+// @Security bearer-jwt
+// @Param id path string true "ID del turno (UUID)"
+// @Param payload body models.BookingCheckInDto true "Datos de ingreso físico"
+// @Success 201 {object} models.WorkOrderResponseDto "Created"
+// @Failure 400 {object} apperrors.ErrorResponse "Bad Request"
+// @Failure 404 {object} apperrors.ErrorResponse "Not Found"
+// @Failure 409 {object} apperrors.ErrorResponse "Conflict"
+// @Failure 500 {object} apperrors.ErrorResponse "Internal Server Error"
+// @Router /api/v1/bookings/{id}/check-in [post]
+func (bc *BookingController) CheckInBooking(c *gin.Context) {
+	id := c.Param("id")
+	if !apperrors.ValidateUUID(c, id, "id") {
+		return
+	}
+
+	var dto models.BookingCheckInDto
+	if err := c.ShouldBindJSON(&dto); err != nil {
+		apperrors.ValidationError(c, err)
+		return
+	}
+
+	var staffID string
+	if userIDVal, exists := c.Get("userID"); exists {
+		if uid, ok := userIDVal.(uuid.UUID); ok {
+			staffID = uid.String()
+		} else if uStr, ok := userIDVal.(string); ok {
+			staffID = uStr
+		}
+	}
+
+	res, err := bc.service.CheckInBooking(id, &dto, staffID)
+	if err != nil {
+		apperrors.HandleError(c, err)
+		return
+	}
+
+	apperrors.Created(c, res)
 }

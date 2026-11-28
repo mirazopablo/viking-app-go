@@ -162,6 +162,7 @@ func SetupRouter() *gin.Engine {
 			bookingsProtected.GET("/client/:phone", bookingCtrl.GetClientByPhone)
 			bookingsProtected.PATCH("/:id/status", bookingCtrl.UpdateBookingStatus)
 			bookingsProtected.PATCH("/:id/bot-status", bookingCtrl.UpdateBotStatus)
+			bookingsProtected.POST("/:id/check-in", bookingCtrl.CheckInBooking)
 		}
 
 		// Booking Blocks Routes (Protected - Staff Only)
