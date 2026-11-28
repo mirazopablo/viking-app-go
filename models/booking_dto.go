@@ -15,12 +15,28 @@ type AvailabilityResponseDto struct {
 
 // BookingCreateDto represents the incoming request to create a booking.
 type BookingCreateDto struct {
-	FullName   string `json:"fullName" binding:"required"`
-	Phone      string `json:"phone" binding:"required"`
-	DeviceType string `json:"deviceType" binding:"required"`
-	Date       string `json:"date" binding:"required"` 
-	TimeSlotID string `json:"timeSlotId" binding:"required"`
-	Notes      string `json:"notes"`
+	FullName         string `json:"fullName" binding:"required"`
+	Phone            string `json:"phone" binding:"required"`
+	DeviceType       string `json:"deviceType" binding:"required"`
+	DeviceBrand      string `json:"deviceBrand"`
+	DeviceModel      string `json:"deviceModel"`
+	IssueDescription string `json:"issueDescription"`
+	Date             string `json:"date" binding:"required"`
+	TimeSlotID       string `json:"timeSlotId" binding:"required"`
+	Notes            string `json:"notes"`
+}
+
+// BookingCheckInDto represents the payload to atomically convert a booking into a work order at frontdesk.
+type BookingCheckInDto struct {
+	SerialNumber     string `json:"serialNumber" binding:"required,min=2,max=150"`
+	DeviceType       string `json:"deviceType"`
+	DeviceBrand      string `json:"deviceBrand"`
+	DeviceModel      string `json:"deviceModel"`
+	IssueDescription string `json:"issueDescription"`
+	Notes            string `json:"notes"`
+	ClientDni        int64  `json:"clientDni"`
+	ClientEmail      string `json:"clientEmail" binding:"omitempty,email"`
+	ClientAddress    string `json:"clientAddress"`
 }
 
 // BookingResponseDto represents the response after successfully creating a booking.
