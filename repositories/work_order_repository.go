@@ -17,6 +17,7 @@ type WorkOrderRepository interface {
 	FindAll() ([]models.WorkOrder, error)
 	Search(staffId string, clientDni string, deviceSerialNumber string, query string) ([]models.WorkOrder, error)
 	FindByClientDNI(clientDni int64) ([]models.WorkOrder, error)
+	FindActiveByClientOrPhone(clientID string, normalizedPhone string, phoneLast10 string, limit int) ([]models.WorkOrder, error)
 	Update(wo *models.WorkOrder) (*models.WorkOrder, error)
 	Delete(id string) error
 }
@@ -113,5 +114,39 @@ func (r *workOrderRepositoryImpl) FindByClientDNI(clientDni int64) ([]models.Wor
 		Where("work_orders.client_dni_snapshot = ? OR client_user.dni = ?", clientDni, clientDni).
 		Order("work_orders.created_at DESC").
 		Find(&orders).Error
+	return orders, err
+}
+
+func (r *workOrderRepositoryImpl) FindActiveByClientOrPhone(clientID string, normalizedPhone string, phoneLast10 string, limit int) ([]models.WorkOrder, error) {
+	var orders []models.WorkOrder
+	queryBuilder := r.db.Preload("Client").Preload("Device").
+		Where("work_orders.repair_status != ?", models.StatusWithdrawn)
+
+	switch {
+	case clientID != "" && len(phoneLast10) == 10:
+		queryBuilder = queryBuilder.Where(
+			"(work_orders.client_id = ? OR work_orders.client_phone_snapshot LIKE ?)",
+			clientID, "%"+phoneLast10,
+		)
+	case clientID != "" && normalizedPhone != "":
+		queryBuilder = queryBuilder.Where(
+			"(work_orders.client_id = ? OR work_orders.client_phone_snapshot = ?)",
+			clientID, normalizedPhone,
+		)
+	case clientID != "":
+		queryBuilder = queryBuilder.Where("work_orders.client_id = ?", clientID)
+	case len(phoneLast10) == 10:
+		queryBuilder = queryBuilder.Where("work_orders.client_phone_snapshot LIKE ?", "%"+phoneLast10)
+	case normalizedPhone != "":
+		queryBuilder = queryBuilder.Where("work_orders.client_phone_snapshot = ?", normalizedPhone)
+	default:
+		return []models.WorkOrder{}, nil
+	}
+
+	if limit <= 0 {
+		limit = 5
+	}
+
+	err := queryBuilder.Order("work_orders.created_at DESC").Limit(limit).Find(&orders).Error
 	return orders, err
 }

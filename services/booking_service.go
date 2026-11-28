@@ -36,16 +36,29 @@ type BookingService interface {
 	CreateBlock(dto *models.BlockCreateDto) (*models.BlockResponseDto, error)
 	DeleteBlock(id string) error
 	GetClientByPhone(phone string) (*models.User, error)
+	GetBotContext(phone string) (*models.BotClientContextDto, error)
 }
 
 type bookingServiceImpl struct {
-	repo         repositories.BookingRepository
-	calendarProv CalendarProvider
+	repo          repositories.BookingRepository
+	calendarProv  CalendarProvider
+	userRepo      repositories.UserRepository
+	workOrderRepo repositories.WorkOrderRepository
 }
 
 // NewBookingService instantiates a new BookingService.
-func NewBookingService(repo repositories.BookingRepository, calProv CalendarProvider) BookingService {
-	return &bookingServiceImpl{repo: repo, calendarProv: calProv}
+func NewBookingService(
+	repo repositories.BookingRepository,
+	calProv CalendarProvider,
+	userRepo repositories.UserRepository,
+	workOrderRepo repositories.WorkOrderRepository,
+) BookingService {
+	return &bookingServiceImpl{
+		repo:          repo,
+		calendarProv:  calProv,
+		userRepo:      userRepo,
+		workOrderRepo: workOrderRepo,
+	}
 }
 
 func getDynamicSlots(isGeneral bool) []models.TimeSlotDto {
@@ -548,9 +561,8 @@ func (s *bookingServiceImpl) DeleteBlock(id string) error {
 
 func (s *bookingServiceImpl) GetClientByPhone(phone string) (*models.User, error) {
 	phone = utils.NormalizePhone(phone)
-	userRepo := repositories.NewUserRepository()
 
-	user, err := userRepo.FindByPhone(phone)
+	user, err := s.userRepo.FindByPhone(phone)
 	if err != nil {
 		return nil, err
 	}
@@ -567,6 +579,53 @@ func (s *bookingServiceImpl) GetClientByPhone(phone string) (*models.User, error
 	}
 
 	return nil, errors.New("client not found")
+}
+
+func (s *bookingServiceImpl) GetBotContext(phone string) (*models.BotClientContextDto, error) {
+	normalizedPhone := utils.NormalizePhone(phone)
+	if len(normalizedPhone) < 6 {
+		return nil, apperrors.NewBadRequest(apperrors.CodeValidationError, "phone must contain at least 6 digits")
+	}
+
+	user, err := s.userRepo.FindByPhone(normalizedPhone)
+	if err != nil {
+		return nil, err
+	}
+
+	var clientDto *models.UserResponseDto
+	clientID := ""
+	if user != nil {
+		clientDto = user.ToResponseDto()
+		clientID = user.ID.String()
+	}
+
+	last10 := utils.PhoneLast10Digits(normalizedPhone)
+
+	orders, err := s.workOrderRepo.FindActiveByClientOrPhone(clientID, normalizedPhone, last10, 5)
+	if err != nil {
+		return nil, err
+	}
+
+	activeWorkOrders := make([]models.WorkOrderSummaryDto, 0, len(orders))
+	for i := range orders {
+		activeWorkOrders = append(activeWorkOrders, *toWorkOrderSummaryDto(&orders[i]))
+	}
+
+	todayAR := time.Now().In(loadArgentinaLocation()).Format("2006-01-02")
+	upcomingBookings, err := s.repo.FindUpcomingByPhone(normalizedPhone, last10, todayAR, 5)
+	if err != nil {
+		return nil, err
+	}
+	if upcomingBookings == nil {
+		upcomingBookings = make([]models.Booking, 0)
+	}
+
+	return &models.BotClientContextDto{
+		Phone:            normalizedPhone,
+		Client:           clientDto,
+		ActiveWorkOrders: activeWorkOrders,
+		UpcomingBookings: upcomingBookings,
+	}, nil
 }
 
 func extractDate(input string) string {
