@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/mirazopablo/viking-app-go/apperrors"
+	"github.com/mirazopablo/viking-app-go/models"
 	"github.com/mirazopablo/viking-app-go/services"
 )
 
@@ -44,6 +45,24 @@ func AuthMiddleware(jwtSvc services.JWTService) gin.HandlerFunc {
 		c.Set("userID", claims.UserID)
 		c.Set("roleID", claims.RoleID)
 		c.Set("roleName", claims.RoleName)
+
+		c.Next()
+	}
+}
+
+// RequireStaffMiddleware restricts access to authenticated staff users, rejecting client accounts.
+func RequireStaffMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		rawRole, exists := c.Get("roleName")
+		roleStr, ok := rawRole.(string)
+		normalizedRole := strings.ToUpper(strings.TrimSpace(roleStr))
+		if !exists || !ok || normalizedRole == "" || normalizedRole == models.RoleClient || normalizedRole == "CLIENT" {
+			apperrors.AbortError(c, apperrors.NewForbidden(
+				apperrors.CodeAuthForbidden,
+				"Staff privileges are required for this resource",
+			))
+			return
+		}
 
 		c.Next()
 	}
